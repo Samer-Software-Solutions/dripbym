@@ -15,9 +15,8 @@ export interface StoreData {
 /** The three products featured in the dark "A cup for every mood" section. */
 export const featuredIds = ['tiramisu-crisis', 'wild-berry', 'sleepy']
 
-/** Product shown in the "brewing corner" section, and the category its button filters to. */
+/** Product shown in the "brewing corner" section. */
 export const brewingCornerId = 'denx'
-export const brewingCategoryId = 'gear'
 
 const categories: CategoryRow[] = [
   { id: 'factory', name_en: 'FACTORY', name_ar: 'فاكتوري', sort_order: 1 },

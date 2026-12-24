@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import {
+  ChartColumn,
   ClipboardList,
   ExternalLink,
   LayoutGrid,
@@ -18,12 +19,15 @@ import {
   byNewest,
   byOrder,
   fetchCategories,
+  fetchCosts,
   fetchOrders,
   fetchProducts,
   fetchSettings,
   isAdmin,
   subscribeToStore,
+  type Costs,
 } from './api'
+import { accountName } from './account'
 import { I18nProvider, useT, type Dict } from './i18n'
 import { disablePush, onOpenOrdersRequest, registerAdminWorker } from './push'
 import { playChime, unlockSound } from './sound'
@@ -33,12 +37,14 @@ import OrdersPage from './OrdersPage'
 import ProductsPage from './ProductsPage'
 import CategoriesPanel from './CategoriesPanel'
 import SettingsPage from './SettingsPage'
+import StatsPage from './StatsPage'
 import './admin.css'
 
-type Tab = 'orders' | 'products' | 'categories' | 'settings'
+type Tab = 'orders' | 'stats' | 'products' | 'categories' | 'settings'
 
 const TABS: { id: Tab; label: (t: Dict) => string; icon: typeof Package }[] = [
   { id: 'orders', label: (t) => t.tabOrders, icon: ClipboardList },
+  { id: 'stats', label: (t) => t.tabStats, icon: ChartColumn },
   { id: 'products', label: (t) => t.tabProducts, icon: Package },
   { id: 'categories', label: (t) => t.tabCategories, icon: LayoutGrid },
   { id: 'settings', label: (t) => t.tabSettings, icon: SettingsIcon },
@@ -217,7 +223,7 @@ function Gate({ client }: { client: SupabaseClient }) {
             <>
               <h1>{t.noAccessTitle}</h1>
               <p>
-                {t.signedInAs} <strong dir="ltr">{session.user.email}</strong>. {t.noAccessHint}
+                {t.signedInAs} <strong dir="ltr">{accountName(session.user.email)}</strong>. {t.noAccessHint}
               </p>
             </>
           ) : (
@@ -241,21 +247,22 @@ function Gate({ client }: { client: SupabaseClient }) {
     )
   }
 
-  return <Shell email={session.user.email ?? ''} onSignOut={signOut} signingOut={signingOut} />
+  return <Shell username={accountName(session.user.email)} onSignOut={signOut} signingOut={signingOut} />
 }
 
 interface ShellProps {
-  email: string
+  username: string
   onSignOut: () => void
   signingOut: boolean
 }
 
-function Shell({ email, onSignOut, signingOut }: ShellProps) {
+function Shell({ username, onSignOut, signingOut }: ShellProps) {
   const { t, errorText } = useT()
   const toast = useToast()
   const [tab, setTab] = useState<Tab>(readTab)
   const [orders, setOrders] = useState<OrderRow[]>([])
   const [products, setProducts] = useState<ProductRow[]>([])
+  const [costs, setCosts] = useState<Costs>({})
   const [categories, setCategories] = useState<CategoryRow[]>([])
   const [settings, setSettings] = useState<SettingsRow | null>(null)
   const [soundOn, setSoundOn] = useState(readSoundSetting)
@@ -342,9 +349,16 @@ function Shell({ email, onSignOut, signingOut }: ShellProps) {
     setLoading(true)
     setLoadError(null)
     try {
-      const [o, p, c, s] = await Promise.all([fetchOrders(), fetchProducts(), fetchCategories(), fetchSettings()])
+      const [o, p, k, c, s] = await Promise.all([
+        fetchOrders(),
+        fetchProducts(),
+        fetchCosts(),
+        fetchCategories(),
+        fetchSettings(),
+      ])
       setOrders(o.sort(byNewest))
       setProducts(p.sort(byOrder))
+      setCosts(k)
       setCategories(c.sort(byOrder))
       setSettings(s)
       setLoaded(true)
@@ -389,14 +403,17 @@ function Shell({ email, onSignOut, signingOut }: ShellProps) {
 
   const logo = (
     <a href="#/orders" className="ad-logo">
-      <span dir="ltr">Drip by M</span>
-      <span className="ad-logo-sub">{t.adminLabel}</span>
+      <img src="/images/drip-icon-v3.webp" alt="" width={46} height={46} />
+      <span>
+        <bdi>Drip by M</bdi>
+        <span className="ad-logo-sub">{t.adminLabel}</span>
+      </span>
     </a>
   )
 
   return (
     <div className="ad-shell">
-      {/* Phone only: slim bar with the menu button. Not a <header>: the shop stylesheet styles bare header/footer. */}
+      {/* Phone only: slim bar with the menu button. */}
       <div className="ad-topbar" role="banner">
         <button
           type="button"
@@ -445,8 +462,8 @@ function Shell({ email, onSignOut, signingOut }: ShellProps) {
               {t.offline}
             </p>
           )}
-          <span className="ad-sidebar-email" title={email} dir="ltr">
-            {email}
+          <span className="ad-sidebar-user" title={username} dir="ltr">
+            {username}
           </span>
           <LangToggle className="ad-btn--ghost ad-sidebar-btn" />
           <a className="ad-btn ad-btn--ghost ad-sidebar-btn" href="/" target="_blank" rel="noopener noreferrer">
@@ -497,10 +514,13 @@ function Shell({ email, onSignOut, signingOut }: ShellProps) {
                 reloading={loading}
               />
             )}
+            {tab === 'stats' && <StatsPage orders={orders} products={products} />}
             {tab === 'products' && (
               <ProductsPage
                 products={products}
                 setProducts={setProducts}
+                costs={costs}
+                setCosts={setCosts}
                 categories={categories}
                 settings={settings}
                 onReload={load}

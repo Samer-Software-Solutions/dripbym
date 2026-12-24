@@ -9,6 +9,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/el-messiri": "^5.3.1",
+    "@fontsource-variable/readex-pro": "^5.3.1",
+    "@fontsource/young-serif": "^5.3.1",
     "@supabase/supabase-js": "^2.118.0",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",

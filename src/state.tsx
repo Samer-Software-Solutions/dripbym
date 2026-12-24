@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { fallbackStore, type Lang, type StoreData } from './data/store'
 import { effectivePrice, type ContentKey, type ProductRow } from './lib/db'
+import { tidyName } from './lib/catalog'
 import { supabase } from './lib/supabase'
 import { strings, type Strings } from './i18n'
 
@@ -129,7 +130,7 @@ interface Shop {
   /** Most units of a product that can be in the bag (Infinity when stock isn't tracked). */
   maxQty: (p: ProductRow) => number
   changeQty: (id: string, delta: number) => void
-  addToBag: (product: ProductRow) => void
+  addToBag: (product: ProductRow, qty?: number) => void
   wishlist: string[]
   toggleWishlist: (id: string) => void
   bagOpen: boolean
@@ -216,7 +217,7 @@ export function ShopProvider({ children }: { children: ReactNode }) {
     [productsById, maxQty, setCart],
   )
 
-  const name = useCallback((p: ProductRow) => (lang === 'ar' && p.name_ar ? p.name_ar : p.name_en), [lang])
+  const name = useCallback((p: ProductRow) => tidyName(lang === 'ar' && p.name_ar ? p.name_ar : p.name_en), [lang])
   const description = (p: ProductRow) => (lang === 'ar' && p.description_ar ? p.description_ar : p.description_en)
   const details = (p: ProductRow) => (lang === 'ar' && p.details_ar ? p.details_ar : p.details_en)
   const categoryName = (id: string | null) => {
@@ -229,9 +230,9 @@ export function ShopProvider({ children }: { children: ReactNode }) {
   }
 
   const addToBag = useCallback(
-    (product: ProductRow) => {
+    (product: ProductRow, qty = 1) => {
       if ((cart[product.id] || 0) >= maxQty(product)) return
-      changeQty(product.id, 1)
+      changeQty(product.id, qty)
       setToast(name(product))
       window.clearTimeout(toastTimer.current)
       toastTimer.current = window.setTimeout(() => setToast(null), 3300)

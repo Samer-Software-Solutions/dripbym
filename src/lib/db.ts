@@ -58,7 +58,7 @@ export interface LocalizedText {
 export const CONTENT_FIELDS = [
   { key: 'announcement', label: 'Announcement bar', multiline: false },
   { key: 'heroTitleA', label: 'Homepage title (line 1)', multiline: false },
-  { key: 'heroTitleB', label: 'Homepage title (line 2, italic)', multiline: false },
+  { key: 'heroTitleB', label: 'Homepage title (line 2, rose colour)', multiline: false },
   { key: 'heroText', label: 'Homepage intro text', multiline: true },
   { key: 'collectionTitle', label: 'Collection title', multiline: false },
   { key: 'collectionText', label: 'Collection intro text', multiline: true },
@@ -114,6 +114,11 @@ export interface OrderRow {
   subtotal: number
   delivery_fee: number
   total: number
+  /**
+   * What the products cost on the day the order was approved ({ product id: cost }), set by the database.
+   * Products without a cost are left out. Null when not approved, or sold before costs were recorded.
+   */
+  item_costs: Record<string, number> | null
   approved_at: string | null
   cancelled_at: string | null
   /** When the order was placed, or last moved back to pending. */

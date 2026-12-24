@@ -1,26 +1,30 @@
 import { useState } from 'react'
-import { Menu, ShoppingBag, X } from 'lucide-react'
+import { Heart, Menu, Search, ShoppingBag, X } from 'lucide-react'
 import { useShop } from '../state'
 
 const SECTION_LINKS = ['#collection', '#flavours', '#gifting', '#story']
 
-export function Header() {
-  const { t, content, toggleLang, cartCount, setBagOpen } = useShop()
+interface HeaderProps {
+  onSearch: () => void
+  onShowSaved: () => void
+  onShowSales: () => void
+}
+
+export function Header({ onSearch, onShowSaved, onShowSales }: HeaderProps) {
+  const { t, content, toggleLang, cartCount, setBagOpen, wishlist } = useShop()
   const [menuOpen, setMenuOpen] = useState(false)
 
   return (
     <>
-      <div className="announcement">
+      <div className="announcement" id="top">
         <span>{content('announcement')}</span>
-        <span aria-hidden="true">✦</span>
-        <span>{t.brewYourMoment}</span>
       </div>
 
       <header className="site-header">
         <a href="#top" className="brand-mark" aria-label="Drip by M home">
-          <img src="/images/drip-icon-v3.webp" alt="Drip by M" width={73} height={73} />
-          <span>
-            DRIP<small>BY M</small>
+          <img src="/images/drip-icon-v3.webp" alt="" width={60} height={60} />
+          <span dir="ltr">
+            Drip <small>by M</small>
           </span>
         </a>
 
@@ -30,25 +34,34 @@ export function Header() {
               {label}
             </a>
           ))}
+          <a href="#products" className="sales-link" onClick={onShowSales}>
+            {t.sales}
+          </a>
         </nav>
 
         <div className="header-actions">
-          <button type="button" className="language-button" onClick={toggleLang} aria-label={t.switchLang}>
+          <button type="button" className="icon-button" onClick={onSearch} aria-label={t.search}>
+            <Search size={20} strokeWidth={1.8} aria-hidden="true" />
+          </button>
+          <a href="#products" className="icon-button saved-link" onClick={onShowSaved} aria-label={`${t.saved}, ${wishlist.length}`}>
+            <Heart size={20} strokeWidth={1.8} aria-hidden="true" />
+          </a>
+          <button type="button" className="icon-button language-button" onClick={toggleLang} aria-label={t.switchLang}>
             {t.langButton}
           </button>
           <button
             type="button"
             className="bag-button"
             onClick={() => setBagOpen(true)}
-            aria-label={`${t.bag}, ${cartCount} items`}
+            aria-label={`${t.bag}, ${cartCount}`}
             aria-haspopup="dialog"
           >
-            <ShoppingBag size={19} strokeWidth={1.6} aria-hidden="true" />
+            <ShoppingBag size={19} strokeWidth={1.8} aria-hidden="true" />
             <span>{cartCount}</span>
           </button>
           <button
             type="button"
-            className="mobile-menu-button"
+            className="icon-button mobile-menu-button"
             onClick={() => setMenuOpen((o) => !o)}
             aria-label={menuOpen ? t.closeMenu : t.menu}
             aria-expanded={menuOpen}
@@ -57,17 +70,36 @@ export function Header() {
             {menuOpen ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}
           </button>
         </div>
-      </header>
 
-      {menuOpen && (
-        <nav id="mobile-nav" className="mobile-nav" aria-label="Mobile navigation">
-          {t.nav.map((label, i) => (
-            <a key={label} href={SECTION_LINKS[i]} onClick={() => setMenuOpen(false)}>
-              {label}
+        {menuOpen && (
+          <nav id="mobile-nav" className="mobile-nav" aria-label="Mobile navigation">
+            {t.nav.map((label, i) => (
+              <a key={label} href={SECTION_LINKS[i]} onClick={() => setMenuOpen(false)}>
+                {label}
+              </a>
+            ))}
+            <a
+              href="#products"
+              className="sales-link"
+              onClick={() => {
+                onShowSales()
+                setMenuOpen(false)
+              }}
+            >
+              {t.sales}
             </a>
-          ))}
-        </nav>
-      )}
+            <a
+              href="#products"
+              onClick={() => {
+                onShowSaved()
+                setMenuOpen(false)
+              }}
+            >
+              {t.saved}
+            </a>
+          </nav>
+        )}
+      </header>
     </>
   )
 }

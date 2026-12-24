@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import { AlertTriangle, ChevronLeft, ChevronRight, ImagePlus, RefreshCw, Star, Trash2, X } from 'lucide-react'
-import { MAX_PRODUCT_IMAGES, productImages, type CategoryRow, type ProductRow } from '../lib/db'
+import { MAX_PRODUCT_IMAGES, effectivePrice, productImages, type CategoryRow, type ProductRow } from '../lib/db'
 import {
   AdminError,
   ConflictError,
   createProduct,
   deleteProduct,
   removeStorageImages,
+  saveCost,
   updateProduct,
   uploadProductImage,
   type ProductInput,
@@ -23,6 +24,9 @@ interface Props {
   liveProduct: ProductRow | null
   categories: CategoryRow[]
   products: ProductRow[]
+  /** What the product costs the shop, or null when not filled in. */
+  cost: number | null
+  onCostSaved: (productId: string, cost: number | null) => void
   onClose: () => void
   onSaved: (row: ProductRow) => void
   /** A newer version was loaded into the editor; update the list row too. */
@@ -40,14 +44,15 @@ interface FormState {
   details_en: string
   details_ar: string
   category_id: string
+  cost: string
   price: string
   discount_price: string
   stock: string
   active: boolean
 }
 
-type ErrorKey = 'nameRequired' | 'priceRequired' | 'priceInvalid' | 'saleInvalid' | 'saleTooHigh' | 'stockFieldInvalid'
-type FormErrors = Partial<Record<'name_en' | 'price' | 'discount_price' | 'stock', ErrorKey>>
+type ErrorKey = 'nameRequired' | 'priceRequired' | 'priceInvalid' | 'costInvalid' | 'saleInvalid' | 'saleTooHigh' | 'stockFieldInvalid'
+type FormErrors = Partial<Record<'name_en' | 'cost' | 'price' | 'discount_price' | 'stock', ErrorKey>>
 type ProductFields = Omit<ProductInput, 'image_url' | 'images' | 'sort_order'>
 
 type FormProblem =
@@ -71,7 +76,7 @@ const savedPhotos = (product: ProductRow | null): Photo[] =>
 
 const photoUrls = (photos: Photo[]) => photos.map((p) => p.url).join('\n')
 
-function initialForm(product: ProductRow | null, categories: CategoryRow[]): FormState {
+function initialForm(product: ProductRow | null, cost: number | null, categories: CategoryRow[]): FormState {
   return {
     name_en: product?.name_en ?? '',
     name_ar: product?.name_ar ?? '',
@@ -80,6 +85,7 @@ function initialForm(product: ProductRow | null, categories: CategoryRow[]): For
     details_en: product?.details_en ?? '',
     details_ar: product?.details_ar ?? '',
     category_id: product ? product.category_id ?? '' : categories[0]?.id ?? '',
+    cost: numberToField(cost),
     price: numberToField(product?.price),
     discount_price: numberToField(product?.discount_price),
     stock: numberToField(product?.stock),
@@ -87,9 +93,12 @@ function initialForm(product: ProductRow | null, categories: CategoryRow[]): For
   }
 }
 
-function validate(form: FormState): { errors: FormErrors; fields?: ProductFields } {
+function validate(form: FormState): { errors: FormErrors; fields?: ProductFields; cost: number | null } {
   const errors: FormErrors = {}
   if (!form.name_en.trim()) errors.name_en = 'nameRequired'
+
+  const cost = parseNumber(form.cost)
+  if (cost !== null && (Number.isNaN(cost) || cost < 0)) errors.cost = 'costInvalid'
 
   const price = parseNumber(form.price)
   if (price === null) errors.price = 'priceRequired'
@@ -104,10 +113,11 @@ function validate(form: FormState): { errors: FormErrors; fields?: ProductFields
   const stock = parseNumber(form.stock)
   if (stock !== null && (!Number.isInteger(stock) || stock < 0)) errors.stock = 'stockFieldInvalid'
 
-  if (Object.keys(errors).length) return { errors }
+  if (Object.keys(errors).length) return { errors, cost: null }
 
   return {
     errors,
+    cost: cost === null ? null : roundMoney(cost),
     fields: {
       name_en: form.name_en.trim(),
       name_ar: form.name_ar.trim(),
@@ -125,15 +135,15 @@ function validate(form: FormState): { errors: FormErrors; fields?: ProductFields
 }
 
 export default function ProductEditor(props: Props) {
-  const { product, liveProduct, categories, products, onClose, onSaved, onLatest, onRemoved, onDeleted } = props
-  const { t, productName, categoryName, errorText } = useT()
+  const { product, liveProduct, categories, products, cost, onCostSaved, onClose, onSaved, onLatest, onRemoved, onDeleted } = props
+  const { t, productName, categoryName, errorText, money } = useT()
   const toast = useToast()
   const formRef = useRef<HTMLFormElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
   // The version of the product this form was filled from (changes with "Load latest version").
   const [base, setBase] = useState<ProductRow | null>(product)
-  const [initial, setInitial] = useState(() => initialForm(product, categories))
+  const [initial, setInitial] = useState(() => initialForm(product, cost, categories))
   const [form, setForm] = useState<FormState>(initial)
   const [errors, setErrors] = useState<FormErrors>({})
   const [problem, setProblem] = useState<FormProblem | null>(null)
@@ -181,7 +191,7 @@ export default function ProductEditor(props: Props) {
   }
 
   function loadLatest(row: ProductRow) {
-    const next = initialForm(row, categories)
+    const next = initialForm(row, cost, categories)
     const nextPhotos = savedPhotos(row)
     setBase(row)
     setInitial(next)
@@ -293,6 +303,21 @@ export default function ProductEditor(props: Props) {
       }
       // Saved: delete photos that were removed or replaced (only ones in our bucket).
       void removeStorageImages(oldUrls.filter((url) => !urls.includes(url)))
+      if (result.cost !== cost) {
+        try {
+          await saveCost(saved.id, result.cost)
+          onCostSaved(saved.id, result.cost)
+        } catch (e) {
+          // The product itself is saved. Stay open on that version, with the typed cost ready to save again.
+          loadLatest(saved)
+          setForm((f) => ({ ...f, cost: form.cost }))
+          setProblem({ kind: 'other', error: e })
+          toast.error(t.costSaveFailed(errorText(e)))
+          setSaving(false)
+          setStatus('')
+          return
+        }
+      }
       toast.success(base ? t.savedProduct(productName(saved)) : t.addedProduct(productName(saved)))
       onSaved(saved)
     } catch (e) {
@@ -347,6 +372,12 @@ export default function ProductEditor(props: Props) {
   }
 
   const title = product ? t.editProduct(productName(product)) : t.addProduct
+  // What one sale brings in, worked out while typing.
+  const typed = { cost: parseNumber(form.cost), price: parseNumber(form.price), discount_price: parseNumber(form.discount_price) }
+  const sellingAt = typed.price === null ? null : effectivePrice({ price: typed.price, discount_price: typed.discount_price })
+  const unitProfit = typed.cost === null || sellingAt === null ? NaN : roundMoney(sellingAt - typed.cost)
+  const atSalePrice = sellingAt !== typed.price
+
   const errorFor = (key: keyof FormErrors) => (errors[key] ? t[errors[key]!] : undefined)
 
   return (
@@ -606,7 +637,7 @@ export default function ProductEditor(props: Props) {
         </div>
 
         <div className="ad-grid-3">
-          <Field label={t.category} htmlFor="p-category" className="ad-span-3">
+          <Field label={t.category} htmlFor="p-category" className="ad-span-2">
             <select
               id="p-category"
               value={form.category_id}
@@ -622,6 +653,32 @@ export default function ProductEditor(props: Props) {
             </select>
           </Field>
 
+          <Field label={t.stock} htmlFor="p-stock" error={errorFor('stock')} hint={t.stockHint}>
+            <input
+              id="p-stock"
+              type="text"
+              inputMode="numeric"
+              placeholder={t.unlimited}
+              value={form.stock}
+              onChange={(e) => set('stock', e.target.value)}
+              aria-invalid={!!errors.stock}
+              aria-describedby={describedBy('p-stock', errors.stock, true)}
+              disabled={busy}
+            />
+          </Field>
+
+          <Field label={t.cost} htmlFor="p-cost" error={errorFor('cost')} hint={t.costHint}>
+            <input
+              id="p-cost"
+              type="text"
+              inputMode="decimal"
+              value={form.cost}
+              onChange={(e) => set('cost', e.target.value)}
+              aria-invalid={!!errors.cost}
+              aria-describedby={describedBy('p-cost', errors.cost, true)}
+              disabled={busy}
+            />
+          </Field>
           <Field label={`${t.price} *`} htmlFor="p-price" error={errorFor('price')}>
             <input
               id="p-price"
@@ -646,19 +703,11 @@ export default function ProductEditor(props: Props) {
               disabled={busy}
             />
           </Field>
-          <Field label={t.stock} htmlFor="p-stock" error={errorFor('stock')} hint={t.stockHint}>
-            <input
-              id="p-stock"
-              type="text"
-              inputMode="numeric"
-              placeholder={t.unlimited}
-              value={form.stock}
-              onChange={(e) => set('stock', e.target.value)}
-              aria-invalid={!!errors.stock}
-              aria-describedby={describedBy('p-stock', errors.stock, true)}
-              disabled={busy}
-            />
-          </Field>
+          {!Number.isNaN(unitProfit) && (
+            <p className={`ad-unit-profit ad-span-3${unitProfit < 0 ? ' is-loss' : ''}`} role="status">
+              {t.unitProfit(money(Math.abs(unitProfit)), unitProfit < 0, atSalePrice)}
+            </p>
+          )}
         </div>
 
         <div className="ad-switch-row">

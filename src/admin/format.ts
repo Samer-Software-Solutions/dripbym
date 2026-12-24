@@ -20,8 +20,10 @@ export const roundMoney = (value: number) => Math.round(value * 100) / 100
 
 /** Western digits in both languages; the unit comes from the dictionary ('QAR' / 'ر.ق'). */
 export function formatQar(value: number, unit: string): string {
-  const text = Number.isInteger(value) ? String(value) : value.toFixed(2)
-  return `${text} ${unit}`
+  const cents = Number.isInteger(value) ? 0 : 2
+  const text = value.toLocaleString('en-US', { minimumFractionDigits: cents, maximumFractionDigits: cents })
+  // The mark (U+200E) keeps a minus sign in front of its number in Arabic text.
+  return `${value < 0 ? '\u200e' : ''}${text} ${unit}`
 }
 
 export const numberToField = (value: number | null | undefined) => (value == null ? '' : String(value))

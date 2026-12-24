@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Eye, EyeOff, LogIn } from 'lucide-react'
+import { accountEmail } from './account'
 import { useT } from './i18n'
 import { Field, LangToggle, Spinner } from './ui'
 
 export default function Login({ client }: { client: SupabaseClient }) {
   const { t, errorText } = useT()
-  const [email, setEmail] = useState('')
+  const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -15,14 +16,19 @@ export default function Login({ client }: { client: SupabaseClient }) {
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (!email.trim() || !password) {
+    if (!username.trim() || !password) {
       setError({ kind: 'missing' })
+      return
+    }
+    const email = accountEmail(username)
+    if (!email) {
+      setError({ kind: 'wrong' })
       return
     }
     setBusy(true)
     setError(null)
     try {
-      const { error: signInError } = await client.auth.signInWithPassword({ email: email.trim(), password })
+      const { error: signInError } = await client.auth.signInWithPassword({ email, password })
       if (signInError) {
         setError(
           signInError.message === 'Invalid login credentials' ? { kind: 'wrong' } : { kind: 'other', error: signInError },
@@ -54,15 +60,17 @@ export default function Login({ client }: { client: SupabaseClient }) {
           <LangToggle />
         </div>
         <h1>{t.loginTitle}</h1>
-        <Field label={t.email} htmlFor="login-email">
+        <Field label={t.username} htmlFor="login-username">
           <input
-            id="login-email"
-            type="email"
+            id="login-username"
+            type="text"
             dir="ltr"
             autoComplete="username"
-            inputMode="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
             disabled={busy}
             autoFocus
             required

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type KeyboardEvent, type SetStateAction } from 'react'
-import { AlertTriangle, CheckCircle2, Minus, Pencil, Plus, RefreshCw, Search } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronDown, Minus, Pencil, Plus, RefreshCw, Search } from 'lucide-react'
 import { effectivePrice, isLowStock, isSoldOut, type CategoryRow, type ProductRow, type SettingsRow } from '../lib/db'
-import { AdminError, ConflictError, byOrder, updateProduct } from './api'
+import { onSale } from '../lib/catalog'
+import { AdminError, ConflictError, byOrder, updateProduct, type Costs } from './api'
 import { numberToField, parseNumber } from './format'
 import { useT } from './i18n'
 import { Spinner, Switch, Thumb, useToast } from './ui'
@@ -10,6 +11,8 @@ import ProductEditor from './ProductEditor'
 interface Props {
   products: ProductRow[]
   setProducts: Dispatch<SetStateAction<ProductRow[]>>
+  costs: Costs
+  setCosts: Dispatch<SetStateAction<Costs>>
   categories: CategoryRow[]
   settings: SettingsRow | null
   onReload: () => Promise<void>
@@ -17,8 +20,10 @@ interface Props {
 }
 
 const NO_CATEGORY = '__none'
+/** The shop's automatic "Sales" category: everything with a sale price. */
+const SALES = '__sales'
 
-export default function ProductsPage({ products, setProducts, categories, settings, onReload, reloading }: Props) {
+export default function ProductsPage({ products, setProducts, costs, setCosts, categories, settings, onReload, reloading }: Props) {
   const { t, categoryName } = useT()
   const [query, setQuery] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('')
@@ -40,7 +45,9 @@ export default function ProductsPage({ products, setProducts, categories, settin
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
     return products.filter((p) => {
-      if (categoryFilter === NO_CATEGORY ? p.category_id !== null : categoryFilter && p.category_id !== categoryFilter) {
+      if (categoryFilter === SALES) {
+        if (!onSale(p)) return false
+      } else if (categoryFilter === NO_CATEGORY ? p.category_id !== null : categoryFilter && p.category_id !== categoryFilter) {
         return false
       }
       if (!q) return true
@@ -101,6 +108,7 @@ export default function ProductsPage({ products, setProducts, categories, settin
           </label>
           <select id="product-category-filter" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
             <option value="">{t.allCategories}</option>
+            <option value={SALES}>{t.salesCategory}</option>
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
                 {categoryName(c)}
@@ -168,6 +176,10 @@ export default function ProductsPage({ products, setProducts, categories, settin
           liveProduct={liveEditing}
           categories={categories}
           products={products}
+          cost={editing ? costs[editing.id] ?? null : null}
+          onCostSaved={(id, cost) =>
+            setCosts(({ [id]: _old, ...rest }) => (cost === null ? rest : { ...rest, [id]: cost }))
+          }
           onClose={() => setEditing(undefined)}
           onSaved={(row) => {
             replaceProduct(row)
@@ -186,6 +198,8 @@ export default function ProductsPage({ products, setProducts, categories, settin
 }
 
 /* ---------- Low stock / sold out ---------- */
+
+const ALERTS_SHOWN_OPEN = 6
 
 function StockAlerts({
   products,
@@ -213,6 +227,20 @@ function StockAlerts({
     </li>
   )
 
+  // Long lists start closed, so they don't push the products off the screen.
+  const group = (tone: 'out' | 'low', title: string, list: ProductRow[]) =>
+    list.length > 0 && (
+      <details className="ad-alert-group" open={list.length <= ALERTS_SHOWN_OPEN}>
+        <summary className={`ad-alert-title ad-alert-title--${tone}`}>
+          <AlertTriangle size={17} aria-hidden />
+          {title}
+          <span className="ad-alert-count">{list.length}</span>
+          <ChevronDown size={18} aria-hidden className="ad-alert-arrow" />
+        </summary>
+        <ul className="ad-chips">{list.map((p) => chip(p, tone))}</ul>
+      </details>
+    )
+
   return (
     <section className="ad-card ad-alerts" aria-labelledby="alerts-title">
       <h2 id="alerts-title">{t.stockAlerts}</h2>
@@ -222,22 +250,8 @@ function StockAlerts({
         </p>
       ) : (
         <div className="ad-alert-groups">
-          {soldOut.length > 0 && (
-            <div className="ad-alert-group">
-              <h3 className="ad-alert-title ad-alert-title--out">
-                <AlertTriangle size={16} aria-hidden /> {t.soldOut} ({soldOut.length})
-              </h3>
-              <ul className="ad-chips">{soldOut.map((p) => chip(p, 'out'))}</ul>
-            </div>
-          )}
-          {low.length > 0 && (
-            <div className="ad-alert-group">
-              <h3 className="ad-alert-title ad-alert-title--low">
-                <AlertTriangle size={16} aria-hidden /> {t.runningLow} ({low.length})
-              </h3>
-              <ul className="ad-chips">{low.map((p) => chip(p, 'low'))}</ul>
-            </div>
-          )}
+          {group('out', t.soldOut, soldOut)}
+          {group('low', t.runningLow, low)}
         </div>
       )}
     </section>
@@ -260,7 +274,7 @@ function ProductListItem({ product, categoryName, threshold, onEdit, onUpdated, 
   const toast = useToast()
   const [toggling, setToggling] = useState(false)
   const name = productName(product)
-  const onSale = product.discount_price != null && product.discount_price < product.price
+  const reduced = onSale(product)
 
   async function toggleActive(active: boolean) {
     setToggling(true)
@@ -299,7 +313,7 @@ function ProductListItem({ product, categoryName, threshold, onEdit, onUpdated, 
       <div className="ad-prow-meta">
         <span className="ad-prow-cat">{categoryName}</span>
         <span className="ad-prow-price">
-          {onSale ? (
+          {reduced ? (
             <>
               <strong className="ad-sale">{money(effectivePrice(product))}</strong>{' '}
               <s className="ad-muted">

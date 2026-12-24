@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowRight, Minus, Plus, ShoppingBag } from 'lucide-react'
+import { ArrowRight, Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react'
 import { useShop, type DeliveryZone } from '../state'
 import { Overlay } from './Overlay'
 
@@ -11,6 +11,7 @@ export function CartSheet() {
     isRtl,
     store,
     name,
+    categoryName,
     bagOpen,
     setBagOpen,
     cartCount,
@@ -92,12 +93,12 @@ export function CartSheet() {
             {cartLines.map(({ product, qty, unit }) => (
               <article className="cart-item" key={product.id}>
                 <img src={product.image_url} alt="" />
-                <div>
-                  <h3>{name(product)}</h3>
-                  <p>
-                    {unit} {t.qar}
-                  </p>
-                  <div className="quantity-control">
+                <div className="cart-item-copy">
+                  <h3>
+                    <bdi>{name(product)}</bdi>
+                  </h3>
+                  <p>{categoryName(product.category_id)}</p>
+                  <div className="stepper">
                     <button type="button" onClick={() => changeQty(product.id, -1)} aria-label={t.decrease}>
                       <Minus size={14} aria-hidden="true" />
                     </button>
@@ -106,6 +107,16 @@ export function CartSheet() {
                       <Plus size={14} aria-hidden="true" />
                     </button>
                   </div>
+                </div>
+                <div className="cart-item-end">
+                  <button type="button" onClick={() => changeQty(product.id, -qty)} aria-label={`${t.remove}: ${name(product)}`}>
+                    <Trash2 size={17} aria-hidden="true" />
+                  </button>
+                  <strong>
+                    <bdi>
+                      {unit * qty} {t.qar}
+                    </bdi>
+                  </strong>
                 </div>
               </article>
             ))}

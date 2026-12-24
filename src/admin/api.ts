@@ -88,6 +88,7 @@ export const toOrder = (row: OrderRow): OrderRow => ({
   subtotal: Number(row.subtotal),
   delivery_fee: Number(row.delivery_fee),
   total: Number(row.total),
+  item_costs: row.item_costs && Object.fromEntries(Object.entries(row.item_costs).map(([id, cost]) => [id, Number(cost)])),
   items: (row.items ?? []).map((item) => ({ ...item, unit_price: Number(item.unit_price), qty: Number(item.qty) })),
 })
 
@@ -210,12 +211,46 @@ export async function saveSettings(patch: Partial<SettingsInput>, expectedUpdate
   throw new AdminError('nothingSaved')
 }
 
+/* ---------- Product costs ---------- */
+// Kept apart from `products`, which every visitor of the shop can read.
+
+/** What each product costs the shop, by product id. Products without a cost are not in it. */
+export type Costs = Record<string, number>
+
+export async function fetchCosts(): Promise<Costs> {
+  const { data, error } = await client().from('product_costs').select('product_id, cost')
+  fail(error)
+  return Object.fromEntries((data as { product_id: string; cost: number }[]).map((row) => [row.product_id, Number(row.cost)]))
+}
+
+/** Saves a product's cost; null clears it. */
+export async function saveCost(productId: string, cost: number | null): Promise<void> {
+  const table = client().from('product_costs')
+  const { data, error } =
+    cost === null
+      ? await table.delete().eq('product_id', productId).select('product_id')
+      : await table.upsert({ product_id: productId, cost }).select('product_id')
+  fail(error)
+  if (cost !== null && !data?.length) throw new AdminError('nothingSaved')
+}
+
 /* ---------- Orders ---------- */
 
 export async function fetchOrders(): Promise<OrderRow[]> {
-  const { data, error } = await client().from('orders').select('*').order('created_at', { ascending: false }).limit(500)
-  fail(error)
-  return (data as OrderRow[]).map(toOrder)
+  // Supabase returns at most 1000 rows at a time; the stats need every order.
+  const page = 1000
+  const rows: OrderRow[] = []
+  for (;;) {
+    const { data, error } = await client()
+      .from('orders')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(rows.length, rows.length + page - 1)
+    fail(error)
+    rows.push(...(data as OrderRow[]))
+    if (data!.length < page) return rows.map(toOrder)
+  }
 }
 
 async function fetchOrder(id: string): Promise<OrderRow | null> {
